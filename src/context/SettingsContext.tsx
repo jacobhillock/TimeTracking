@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import useLocalStorageState, { STORAGE_KEYS } from "../hooks/useLocalStorageState";
 import type { ClientColors, CollapsedSections, PinnedTicket, ViewMode } from "../types/app";
-import { getPinnedTickets, savePinnedTickets } from "../services/db";
+import * as pinnedTicketApi from "@/api/pinnedTickets";
+import * as browserApi from "@/api/browser";
 
 const DEFAULT_TAG_TYPES = ["Admin", "Research", "Development", "Design"];
 
@@ -159,17 +160,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   );
   const [pinnedTickets, setPinnedTickets] = useState<PinnedTicket[]>([]);
   const [pinnedTicketsLoaded, setPinnedTicketsLoaded] = useState(false);
+  const skipPinnedTicketSaveRef = useRef(false);
   useEffect(() => {
     void (async () => {
       try {
-        let stored = await getPinnedTickets();
-        const legacy = localStorage.getItem(STORAGE_KEYS.PINNED_TICKETS);
-        if (!stored.length && legacy) {
-          stored = JSON.parse(legacy) as PinnedTicket[];
-          await savePinnedTickets(stored);
-        }
-        setPinnedTickets(stored);
-        localStorage.removeItem(STORAGE_KEYS.PINNED_TICKETS);
+        skipPinnedTicketSaveRef.current = true;
+        setPinnedTickets(await pinnedTicketApi.getAll());
       } catch (error) {
         console.error("Failed to load pinned tickets", error);
       }
@@ -177,8 +173,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
   useEffect(() => {
-    if (pinnedTicketsLoaded) void savePinnedTickets(pinnedTickets);
+    if (!pinnedTicketsLoaded) return;
+    if (skipPinnedTicketSaveRef.current) {
+      skipPinnedTicketSaveRef.current = false;
+      return;
+    }
+    void pinnedTicketApi.saveAll(pinnedTickets);
   }, [pinnedTickets, pinnedTicketsLoaded]);
+  useEffect(
+    () =>
+      browserApi.subscribeToChanges((group) => {
+        if (group === "pinnedTickets") {
+          skipPinnedTicketSaveRef.current = true;
+          void pinnedTicketApi.getAll().then(setPinnedTickets);
+        }
+      }),
+    [],
+  );
   const [tagTypes, setTagTypes] = useLocalStorageState<string[]>(
     STORAGE_KEYS.TAG_TYPES,
     DEFAULT_TAG_TYPES,

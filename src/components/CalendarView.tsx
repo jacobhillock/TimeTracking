@@ -5,7 +5,7 @@ import { useSettings } from "../context/SettingsContext";
 import type { CalendarViewProps, EditableTimeEntry, TicketOption } from "../types/app";
 import { getContrastColor } from "./calendarViewUtilities";
 import { Combobox } from "@base-ui-components/react/combobox";
-import { searchPinnedTicketsByName } from "../services/db";
+import { searchByName } from "@/api/pinnedTickets";
 
 type ResizeEdge = "top" | "bottom";
 
@@ -83,7 +83,7 @@ function CalendarView({
       setIndexedNamedOptions([]);
       return;
     }
-    void searchPinnedTicketsByName(query)
+    void searchByName(query)
       .then((matches) => {
         if (!current) return;
         const existingKeys = new Set(allTicketOptions.map((option) => option.key.toLowerCase()));

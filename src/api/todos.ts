@@ -2,7 +2,7 @@ import {
   addRecord,
   fromTodoRecord,
   deleteRecord,
-  getAll,
+  getAll as getAllRecords,
   getAllByIndex,
   getByKey,
   putRecord,
@@ -11,9 +11,14 @@ import {
   TODO_INDEX_COMPLETED_DATE,
   TODO_COMPLETED_FALSE,
   TODO_STORE_NAME,
-} from "./db";
-import type { TodoRecord } from "./db";
-import type { Todo } from "./types";
+} from "../services/db";
+import type { TodoRecord } from "../services/db";
+import type { Todo } from "../services/types";
+import { publishChange } from "./browser";
+
+export const getAll = getAllTodos;
+export const toggleCompletion = toggleTodoCompletion;
+export const remove = deleteTodo;
 
 function formatLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -45,7 +50,7 @@ export async function getAllTodos(dateKey: string): Promise<Todo[]> {
   } catch (error) {
     console.error("Failed to get all todos:", error);
     try {
-      return filterTodosForDate(await getAll(TODO_STORE_NAME));
+      return filterTodosForDate(await getAllRecords(TODO_STORE_NAME));
     } catch (fallbackError) {
       console.error("Failed to read todos using fallback:", fallbackError);
       return [];
@@ -53,7 +58,7 @@ export async function getAllTodos(dateKey: string): Promise<Todo[]> {
   }
 }
 
-export async function addTodo(
+async function addTodo(
   description: string,
   client?: string,
   ticket?: string,
@@ -72,6 +77,7 @@ export async function addTodo(
     };
 
     await addRecord(TODO_STORE_NAME, toTodoRecord(todo), id);
+    publishChange("todos");
     return todo;
   } catch (error) {
     console.error("Failed to add todo:", error);
@@ -96,6 +102,7 @@ export async function toggleTodoCompletion(id: number): Promise<boolean> {
     };
 
     await putRecord(TODO_STORE_NAME, toTodoRecord(updatedTodo), id);
+    publishChange("todos");
     return true;
   } catch (error) {
     console.error("Failed to toggle todo completion:", error);
@@ -106,6 +113,7 @@ export async function toggleTodoCompletion(id: number): Promise<boolean> {
 export async function deleteTodo(id: number): Promise<boolean> {
   try {
     await deleteRecord(TODO_STORE_NAME, id);
+    publishChange("todos");
     return true;
   } catch (error) {
     console.error("Failed to delete todo:", error);
@@ -113,7 +121,7 @@ export async function deleteTodo(id: number): Promise<boolean> {
   }
 }
 
-export async function updateTodo(
+async function updateTodo(
   id: number,
   description: string,
   client?: string,
@@ -136,9 +144,19 @@ export async function updateTodo(
     };
 
     await putRecord(TODO_STORE_NAME, toTodoRecord(updatedTodo), id);
+    publishChange("todos");
     return true;
   } catch (error) {
     console.error("Failed to update todo:", error);
     return false;
   }
+}
+
+export async function upsert(
+  todo: Omit<Todo, "id"> & { id?: number },
+): Promise<Todo | boolean | null> {
+  if (todo.id !== undefined) {
+    return updateTodo(todo.id, todo.description, todo.client, todo.ticket);
+  }
+  return addTodo(todo.description, todo.client, todo.ticket, todo.createdDate);
 }

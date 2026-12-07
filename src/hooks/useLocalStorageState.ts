@@ -19,7 +19,6 @@ export const STORAGE_KEYS = {
   MOBILE_VIEW: "mobileView",
   SIDEBAR_VISIBLE: "sidebarVisible",
   COLLAPSED_SECTIONS: "collapsedSections",
-  PINNED_TICKETS: "pinnedTickets",
   TAG_TYPES: "tagTypes",
   USE_CLASSIC_COLORS: "useClassicColors",
 } as const;

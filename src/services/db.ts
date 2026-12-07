@@ -27,7 +27,12 @@ export interface TodoRecord extends Todo {
   completedDateIndex?: string;
 }
 
-export interface PinnedTicketRecord extends PinnedTicket {
+export interface PinnedTicketRecord {
+  key: string;
+  client: string;
+  ticket: string;
+  friendlyName?: string;
+  pinned: "yes" | "";
   clientLookup: string;
   ticketLookup: string;
   nameLookup: string;
@@ -148,15 +153,9 @@ function ensureTimeEntryStore(
 }
 
 function flattenLegacyTimeEntries(entriesByDate: Record<string, TimeEntry[]>): TimeEntryRecord[] {
-  const flattened: TimeEntryRecord[] = [];
-
-  for (const [date, dayEntries] of Object.entries(entriesByDate)) {
-    dayEntries.forEach((entry, sortOrder) => {
-      flattened.push(toTimeEntryRecord(entry, date, sortOrder));
-    });
-  }
-
-  return flattened;
+  return Object.entries(entriesByDate).flatMap(([date, entries]) =>
+    entries.map((entry, sortOrder) => toTimeEntryRecord(entry, date, sortOrder)),
+  );
 }
 
 async function migrateTimeEntryRecords(
@@ -248,23 +247,17 @@ export async function getDB(): Promise<IDBPDatabase<TimeTrackerDB>> {
   }
 }
 
-type LegacyPinnedTicket = Omit<PinnedTicket, "pinned"> & {
-  pinned?: "yes" | "";
-  pinnedAt?: string;
-};
-
-function toPinnedTicketRecord(ticket: PinnedTicket | LegacyPinnedTicket): PinnedTicketRecord {
-  const { pinnedAt: _pinnedAt, ...ticketFields } = ticket as LegacyPinnedTicket;
+export function toPinnedTicketRecord(ticket: PinnedTicket): PinnedTicketRecord {
   return {
-    ...ticketFields,
-    pinned: ticket.pinned || ("pinnedAt" in ticket && ticket.pinnedAt ? "yes" : ""),
+    ...ticket,
+    pinned: ticket.pinned || "",
     clientLookup: ticket.client.trim().toLocaleLowerCase(),
     ticketLookup: ticket.ticket.trim().toLocaleLowerCase(),
     nameLookup: ticket.friendlyName?.trim().toLocaleLowerCase() ?? "",
   };
 }
 
-function fromPinnedTicketRecord(record: PinnedTicketRecord): PinnedTicket {
+export function fromPinnedTicketRecord(record: PinnedTicketRecord): PinnedTicket {
   const {
     clientLookup: _clientLookup,
     ticketLookup: _ticketLookup,
@@ -272,92 +265,6 @@ function fromPinnedTicketRecord(record: PinnedTicketRecord): PinnedTicket {
     ...ticket
   } = record;
   return ticket;
-}
-
-export async function getPinnedTickets(): Promise<PinnedTicket[]> {
-  const db = await getDB();
-  const store = db.transaction(PINNED_TICKET_STORE_NAME, "readonly").store;
-  const [pinned, unpinned] = await Promise.all([
-    store.index(PINNED_TICKET_PINNED_INDEX).getAll("yes"),
-    store.index(PINNED_TICKET_PINNED_INDEX).getAll(""),
-  ]);
-  const records = [...pinned, ...unpinned];
-  return records.map(fromPinnedTicketRecord);
-}
-
-export async function savePinnedTickets(tickets: PinnedTicket[]): Promise<void> {
-  const db = await getDB();
-  const tx = db.transaction(PINNED_TICKET_STORE_NAME, "readwrite");
-  await tx.store.clear();
-  await Promise.all(tickets.map((ticket) => tx.store.put(toPinnedTicketRecord(ticket))));
-  await tx.done;
-}
-
-export async function findPinnedTicket(
-  client: string,
-  ticket: string,
-): Promise<PinnedTicket | undefined> {
-  const record = await (
-    await getDB()
-  )
-    .transaction(PINNED_TICKET_STORE_NAME, "readonly")
-    .store.index(PINNED_TICKET_CLIENT_TICKET_INDEX)
-    .get([client.trim().toLocaleLowerCase(), ticket.trim().toLocaleLowerCase()]);
-  return record ? fromPinnedTicketRecord(record) : undefined;
-}
-
-export async function searchPinnedTicketsByName(query: string): Promise<PinnedTicket[]> {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (!normalizedQuery) return [];
-  const db = await getDB();
-  const records = await db
-    .transaction(PINNED_TICKET_STORE_NAME, "readonly")
-    .store.index(PINNED_TICKET_NAME_INDEX)
-    .getAll(IDBKeyRange.bound(normalizedQuery, `${normalizedQuery}\uffff`));
-  return records.map(fromPinnedTicketRecord);
-}
-
-export async function getPinnedTicketsByStatus(): Promise<PinnedTicket[]> {
-  const records = await (
-    await getDB()
-  )
-    .transaction(PINNED_TICKET_STORE_NAME, "readonly")
-    .store.index(PINNED_TICKET_PINNED_INDEX)
-    .getAll("yes");
-  return records.map(fromPinnedTicketRecord);
-}
-
-export async function migrateFromLocalStorage(): Promise<void> {
-  try {
-    const entriesJson = localStorage.getItem("timeEntries");
-    if (!entriesJson) {
-      console.log("No localStorage data to migrate");
-      return;
-    }
-
-    const entries: Record<string, TimeEntry[]> = JSON.parse(entriesJson);
-    const db = await getDB();
-
-    const flattenedEntries = flattenLegacyTimeEntries(entries);
-    let hasFailures = false;
-    const migrationPromises = flattenedEntries.map(async (entry) => {
-      try {
-        await db.put(TIME_ENTRY_STORE_NAME, entry);
-      } catch (error) {
-        hasFailures = true;
-        console.error(`Failed to migrate entry ${entry.id} for ${entry.date}:`, error);
-      }
-    });
-
-    await Promise.all(migrationPromises);
-    if (!hasFailures) {
-      localStorage.removeItem("timeEntries");
-    }
-    console.log("Migration from localStorage completed successfully");
-  } catch (error) {
-    console.error("Failed to migrate from localStorage:", error);
-    throw new Error("Migration failed");
-  }
 }
 
 export async function getTx<T extends StoreName, M extends TxMode>(

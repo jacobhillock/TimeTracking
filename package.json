@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vp dev",
+    "dev": "vp dev --host",
     "lint": "vp lint && vp fmt",
     "lint:fix": "vp lint --fix && vp fmt --write",
     "build": "vp build",
