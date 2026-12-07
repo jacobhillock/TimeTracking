@@ -770,6 +770,11 @@ function App() {
     setCurrentDate(newDate);
   };
 
+  const changeWeekOrDay = (direction: -1 | 1): void => {
+    const step = document.documentElement.classList.contains("mobile-view") ? 1 : 7;
+    changeDate(direction * step);
+  };
+
   const addClient = () => {
     if (newClient.trim() && !clients.includes(newClient.trim())) {
       setClients([...clients, newClient.trim()]);
@@ -1483,9 +1488,9 @@ function App() {
             <h1>Time Tracker</h1>
 
             <div className="date-navigation">
-              <button onClick={() => changeDate(-7)}>← Previous</button>
+              <button onClick={() => changeWeekOrDay(-1)}>← Previous</button>
               <span>{formatDate(currentDate)}</span>
-              <button onClick={() => changeDate(7)}>Next →</button>
+              <button onClick={() => changeWeekOrDay(1)}>Next →</button>
               <button onClick={() => setCurrentDate(toLocalNoon(new Date()))}>Today</button>
               <div className="date-picker-wrapper">
                 <span className="calendar-icon" onClick={handleCalendarClick}>
