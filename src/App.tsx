@@ -1407,6 +1407,15 @@ function App() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const target = e.target;
+        const isEditing = target instanceof HTMLElement &&
+          (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']"));
+        if (!isEditing) {
+          e.preventDefault();
+          changeDate(e.key === "ArrowLeft" ? -1 : 1);
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "q") {
         e.preventDefault();
         setIsSearchOpen((prev) => !prev);
@@ -1415,7 +1424,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [currentDate]);
 
   useEffect(() => {
     const header = headerRef.current;
@@ -1474,9 +1483,9 @@ function App() {
             <h1>Time Tracker</h1>
 
             <div className="date-navigation">
-              <button onClick={() => changeDate(-1)}>← Previous</button>
+              <button onClick={() => changeDate(-7)}>← Previous</button>
               <span>{formatDate(currentDate)}</span>
-              <button onClick={() => changeDate(1)}>Next →</button>
+              <button onClick={() => changeDate(7)}>Next →</button>
               <button onClick={() => setCurrentDate(toLocalNoon(new Date()))}>Today</button>
               <div className="date-picker-wrapper">
                 <span className="calendar-icon" onClick={handleCalendarClick}>
@@ -1513,6 +1522,7 @@ function App() {
               entries={entries}
               now={now}
               currentDate={currentDate}
+              onSelectDate={(date) => setCurrentDate(toLocalNoon(date))}
               onAddEntry={addCalendarEntry}
               onUpdateEntry={updateCalendarEntry}
               onDeleteEntry={deleteCalendarEntry}
