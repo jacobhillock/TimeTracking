@@ -1,20 +1,10 @@
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
-import { migrateFromLocalStorage } from "./services/db";
+import { migrateFromLocalStorage } from "./services/dataMigration";
 import { getJiraUrl } from "./services/jira";
-import {
-  getEntriesForDays,
-  setEntriesForDay,
-  moveEntry,
-  findOverlappingEntries,
-} from "./services/timeEntryService";
-import {
-  getAllTodos,
-  addTodo,
-  toggleTodoCompletion,
-  deleteTodo,
-  updateTodo,
-} from "./services/todoService";
+import * as timeEntryApi from "@/api/timeEntries";
+import * as todoApi from "@/api/todos";
+import * as browserApi from "@/api/browser";
 import type { TimeEntry, Todo } from "./services/types";
 import type {
   EditableTimeEntry,
@@ -506,7 +496,7 @@ function App() {
       const datesToFetch = weekDates.filter((date) => !entries[date]);
 
       if (datesToFetch.length > 0) {
-        const weekEntries = await getEntriesForDays(datesToFetch);
+        const weekEntries = await timeEntryApi.getForDays(datesToFetch);
         if (Object.keys(weekEntries).length > 0) {
           setEntries((prev) => ({ ...prev, ...weekEntries }));
         }
@@ -593,11 +583,23 @@ function App() {
 
   useEffect(() => {
     const loadTodos = async () => {
-      const filteredTodos = await getAllTodos(dateKey);
+      const filteredTodos = await todoApi.getAll(dateKey);
       setTodos(filteredTodos);
     };
     void loadTodos();
   }, [dateKey]);
+
+  useEffect(
+    () =>
+      browserApi.subscribeToChanges((group) => {
+        if (group === "timeEntries") {
+          void timeEntryApi.getAll().then(setEntries);
+        } else if (group === "todos") {
+          void todoApi.getAll(dateKey).then(setTodos);
+        }
+      }),
+    [dateKey],
+  );
 
   useEffect(() => {
     autoResizeTextarea(newTodoDescriptionRef.current);
@@ -622,7 +624,7 @@ function App() {
     let cancelled = false;
     const loadRecentEntries = async () => {
       try {
-        const recentEntries = await getEntriesForDays(missingDateKeys);
+        const recentEntries = await timeEntryApi.getForDays(missingDateKeys);
         if (cancelled) return;
 
         setEntries((prev) => {
@@ -674,7 +676,7 @@ function App() {
     const normalizedEntries = newEntries.map(normalizeEntryTags);
     setEntries((prev) => ({ ...prev, [key]: normalizedEntries }));
 
-    setEntriesForDay(key, normalizedEntries).catch((error) => {
+    timeEntryApi.saveDay(key, normalizedEntries).catch((error) => {
       console.error("Failed to sync entries to IndexedDB:", error);
     });
   };
@@ -696,7 +698,7 @@ function App() {
     if (!showOverlapConfirm) return;
     const { entry, fromDateKey, toDateKey } = showOverlapConfirm;
     try {
-      await moveEntry(fromDateKey, toDateKey, entry);
+      await timeEntryApi.move(fromDateKey, toDateKey, entry);
       setEntries((prev) => ({
         ...prev,
         [fromDateKey]: (prev[fromDateKey] || []).filter((e) => e.id !== entry.id),
@@ -741,14 +743,14 @@ function App() {
       return { shouldClose: true };
     }
 
-    const overlapping = await findOverlappingEntries(targetDateKey, updatedEntryForSave);
+    const overlapping = await timeEntryApi.findOverlaps(targetDateKey, updatedEntryForSave);
     if (overlapping.length > 0) {
       setShowOverlapConfirm({ entry: updatedEntryForSave, fromDateKey, toDateKey: targetDateKey });
       return { shouldClose: false };
     }
 
     try {
-      await moveEntry(fromDateKey, targetDateKey, updatedEntryForSave);
+      await timeEntryApi.move(fromDateKey, targetDateKey, updatedEntryForSave);
       setEntries((prev) => ({
         ...prev,
         [fromDateKey]: (prev[fromDateKey] || []).filter((e) => e.id !== updatedEntry.id),
@@ -799,13 +801,14 @@ function App() {
       return;
     }
 
-    const newTodo = await addTodo(
+    const newTodo = await todoApi.upsert({
       description,
-      newTodoClient.trim() || undefined,
-      newTodoTicket.trim() || undefined,
-      dateKey,
-    );
-    if (!newTodo) {
+      client: newTodoClient.trim() || undefined,
+      ticket: newTodoTicket.trim() || undefined,
+      completed: false,
+      createdDate: dateKey,
+    });
+    if (!newTodo || typeof newTodo === "boolean") {
       notifyErrorToast("Todo not added", "Could not save the todo. Please try again.");
       return;
     }
@@ -818,10 +821,10 @@ function App() {
 
   const handleToggleTodo = async (id: number): Promise<void> => {
     console.log("Toggling todo:", id);
-    const success = await toggleTodoCompletion(id);
+    const success = await todoApi.toggleCompletion(id);
     console.log("Toggle result:", success);
     if (success) {
-      const filteredTodos = await getAllTodos(dateKey);
+      const filteredTodos = await todoApi.getAll(dateKey);
       console.log("Refetched todos:", filteredTodos);
       setTodos(filteredTodos);
     }
@@ -829,10 +832,10 @@ function App() {
 
   const handleDeleteTodo = async (id: number): Promise<void> => {
     console.log("Deleting todo:", id);
-    const success = await deleteTodo(id);
+    const success = await todoApi.remove(id);
     console.log("Delete result:", success);
     if (success) {
-      const filteredTodos = await getAllTodos(dateKey);
+      const filteredTodos = await todoApi.getAll(dateKey);
       setTodos(filteredTodos);
     }
   };
@@ -847,14 +850,16 @@ function App() {
   const handleSaveEditTodo = async () => {
     if (editingTodoId === null) return;
     if (editTodoDescription.trim()) {
-      const success = await updateTodo(
-        editingTodoId,
-        editTodoDescription.trim(),
-        editTodoClient.trim() || undefined,
-        editTodoTicket.trim() || undefined,
-      );
+      const success = await todoApi.upsert({
+        id: editingTodoId,
+        description: editTodoDescription.trim(),
+        client: editTodoClient.trim() || undefined,
+        ticket: editTodoTicket.trim() || undefined,
+        completed: false,
+        createdDate: dateKey,
+      });
       if (success) {
-        const filteredTodos = await getAllTodos(dateKey);
+        const filteredTodos = await todoApi.getAll(dateKey);
         setTodos(filteredTodos);
         setEditingTodoId(null);
         setEditTodoDescription("");

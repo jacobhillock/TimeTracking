@@ -1,4 +1,4 @@
-import { getAllEntries } from "./timeEntryService";
+import { getAll } from "@/api/timeEntries";
 import type { TimeEntry } from "./types";
 
 export interface SearchResult {
@@ -45,7 +45,7 @@ export async function searchEntries(searchTerm: string): Promise<SearchResult[]>
       return [];
     }
 
-    const allEntries = await getAllEntries();
+    const allEntries = await getAll();
     const results: SearchResult[] = [];
 
     for (const [date, entries] of Object.entries(allEntries)) {

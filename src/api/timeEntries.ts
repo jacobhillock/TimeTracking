@@ -1,6 +1,6 @@
 import {
   deleteRecord,
-  getAll,
+  getAll as getAllRecords,
   getAllByIndex,
   getAllKeysByIndex,
   getTx,
@@ -9,9 +9,18 @@ import {
   toTimeEntryRecord,
   fromTimeEntryRecord,
   type TimeEntryRecord,
-} from "./db";
-import type { TimeEntry } from "./types";
+} from "../services/db";
+import type { TimeEntry } from "../services/types";
 import type { IDBPObjectStore } from "idb";
+import { publishChange } from "./browser";
+
+export const getForDay = getEntriesForDay;
+export const getForDays = getEntriesForDays;
+export const getAll = getAllEntries;
+export const saveDay = setEntriesForDay;
+export const removeDay = deleteDay;
+export const move = moveEntry;
+export const findOverlaps = findOverlappingEntries;
 
 type ReadTimeEntryStore = IDBPObjectStore<any, any, typeof TIME_ENTRY_STORE_NAME, "readonly">;
 type WriteTimeEntryStore = IDBPObjectStore<any, any, typeof TIME_ENTRY_STORE_NAME, "readwrite">;
@@ -129,7 +138,7 @@ export async function getEntriesForDays(dates: string[]): Promise<Record<string,
 
 export async function getAllEntries(): Promise<Record<string, TimeEntry[]>> {
   try {
-    const allEntries = await getAll(TIME_ENTRY_STORE_NAME);
+    const allEntries = await getAllRecords(TIME_ENTRY_STORE_NAME);
     return groupRecordsByDate(allEntries);
   } catch (error) {
     console.error("Failed to get all entries:", error);
@@ -140,6 +149,7 @@ export async function getAllEntries(): Promise<Record<string, TimeEntry[]>> {
 export async function setEntriesForDay(date: string, entries: TimeEntry[]): Promise<void> {
   try {
     await replaceEntriesForDay(date, entries);
+    publishChange("timeEntries");
     console.log(`Saved ${entries.length} entries for ${date}`);
   } catch (error) {
     console.error(`Failed to save entries for ${date}:`, error);
@@ -147,7 +157,7 @@ export async function setEntriesForDay(date: string, entries: TimeEntry[]): Prom
   }
 }
 
-export async function addEntry(date: string, entry: TimeEntry): Promise<void> {
+async function addEntry(date: string, entry: TimeEntry): Promise<void> {
   try {
     const [tx, close] = await getTx(TIME_ENTRY_STORE_NAME, "readwrite");
     const store = tx.objectStore(TIME_ENTRY_STORE_NAME);
@@ -164,7 +174,7 @@ export async function addEntry(date: string, entry: TimeEntry): Promise<void> {
   }
 }
 
-export async function updateEntry(date: string, updatedEntry: TimeEntry): Promise<void> {
+async function updateEntry(date: string, updatedEntry: TimeEntry): Promise<void> {
   try {
     const [tx, close] = await getTx(TIME_ENTRY_STORE_NAME, "readwrite");
     const store = tx.objectStore(TIME_ENTRY_STORE_NAME);
@@ -190,7 +200,7 @@ export async function updateEntry(date: string, updatedEntry: TimeEntry): Promis
   }
 }
 
-export async function deleteEntry(date: string, entryId: number): Promise<void> {
+async function deleteEntry(date: string, entryId: number): Promise<void> {
   try {
     const existingIds = await getDayRecordIds(date);
     if (!existingIds.includes(entryId)) {
@@ -204,6 +214,11 @@ export async function deleteEntry(date: string, entryId: number): Promise<void> 
   }
 }
 
+export async function remove(date: string, entryId: number): Promise<void> {
+  await deleteEntry(date, entryId);
+  publishChange("timeEntries");
+}
+
 export async function deleteDay(date: string): Promise<void> {
   try {
     const [tx, close] = await getTx(TIME_ENTRY_STORE_NAME, "readwrite");
@@ -213,6 +228,7 @@ export async function deleteDay(date: string): Promise<void> {
       await store.delete(id);
     }
     await close();
+    publishChange("timeEntries");
     console.log(`Deleted all entries for ${date}`);
   } catch (error) {
     console.error(`Failed to delete entries for ${date}:`, error);
@@ -241,4 +257,15 @@ export async function findOverlappingEntries(date: string, entry: TimeEntry): Pr
 export async function moveEntry(fromDate: string, toDate: string, entry: TimeEntry): Promise<void> {
   await deleteEntry(fromDate, entry.id);
   await addEntry(toDate, entry);
+  publishChange("timeEntries");
 }
+
+export const upsert = async (date: string, entry: TimeEntry): Promise<void> => {
+  const entries = await getEntriesForDay(date);
+  if (entries.some((existing) => existing.id === entry.id)) {
+    await updateEntry(date, entry);
+  } else {
+    await addEntry(date, entry);
+  }
+  publishChange("timeEntries");
+};
