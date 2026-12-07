@@ -32,6 +32,7 @@ function CalendarView({
   entries,
   now,
   currentDate,
+  onSelectDate,
   onAddEntry,
   onUpdateEntry,
   onDeleteEntry,
@@ -537,7 +538,14 @@ function CalendarView({
               <div className="day-name">
                 {date.toLocaleDateString("en-US", { weekday: "short" })}
               </div>
-              <div className="day-date">{date.getDate()}</div>
+              <button
+                type="button"
+                className="day-date"
+                onClick={() => onSelectDate(date)}
+                aria-label={`Focus ${date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}`}
+              >
+                {date.getDate()}
+              </button>
             </div>
           );
         })}

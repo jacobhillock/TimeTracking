@@ -36,6 +36,7 @@ export interface CalendarViewProps {
   entries: EntriesByDate;
   now: Date;
   currentDate: Date;
+  onSelectDate: (date: Date) => void;
   onAddEntry: (specificDateKey: string, newEntry: EditableTimeEntry) => void;
   onUpdateEntry: (
     updatedEntry: TimeEntry,
