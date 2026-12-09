@@ -65,6 +65,9 @@ function CalendarView({
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [ticketPickerOpen, setTicketPickerOpen] = useState(false);
   const [ticketSearch, setTicketSearch] = useState("");
+  const [ticketNameDraft, setTicketNameDraft] = useState("");
+  const [ticketNameError, setTicketNameError] = useState("");
+  const previousTicketNameTarget = useRef<string | null>(null);
   const [indexedNamedOptions, setIndexedNamedOptions] = useState<TicketOption[]>([]);
   const [gridMetrics, setGridMetrics] = useState<GridMetrics>({ slotHeight: 0 });
   const [scrollbarGutterWidth, setScrollbarGutterWidth] = useState(0);
@@ -137,6 +140,23 @@ function CalendarView({
         item.client.trim().toLowerCase() === (editingEntry?.client ?? "").trim().toLowerCase() &&
         item.ticket.trim().toLowerCase() === (editingEntry?.ticket ?? "").trim().toLowerCase(),
     )?.friendlyName ?? "";
+  useEffect(() => {
+    const target = editingEntry
+      ? `${editingEntry.id}:${editingEntry.client.trim().toLowerCase()}:${editingEntry.ticket.trim().toLowerCase()}`
+      : null;
+    const targetChanged = target !== previousTicketNameTarget.current;
+    const entryChanged =
+      target !== null &&
+      (previousTicketNameTarget.current === null ||
+        target.split(":", 1)[0] !== previousTicketNameTarget.current.split(":", 1)[0]);
+
+    if (!target || entryChanged) {
+      setTicketNameDraft(editingTicketName);
+    } else if (targetChanged && editingTicketName.trim()) {
+      setTicketNameDraft(editingTicketName);
+    }
+    previousTicketNameTarget.current = target;
+  }, [editingEntry?.id, editingEntry?.client, editingEntry?.ticket]);
   const updateEditingTicketName = (friendlyName: string): void => {
     if (!editingEntry?.ticket.trim()) return;
     const client = editingEntry.client.trim();
@@ -148,8 +168,13 @@ function CalendarView({
           item.client.trim().toLowerCase() === client.toLowerCase() &&
           item.ticket.trim().toLowerCase() === ticket.toLowerCase(),
       );
-      if (found)
-        return prev.map((item) => (item.key === found.key ? { ...item, friendlyName } : item));
+      if (found) {
+        return prev.map((item) =>
+          item.key === found.key
+            ? { ...item, friendlyName: friendlyName.trim() ? friendlyName : undefined }
+            : item,
+        );
+      }
       if (!friendlyName.trim()) return prev;
       return [...prev, { key, client, ticket, friendlyName, pinned: "" }];
     });
@@ -215,12 +240,18 @@ function CalendarView({
 
   const handleSave = async () => {
     if (!editingEntry) return;
+    if (ticketNameDraft.trim() && (!editingEntry.client.trim() || !editingEntry.ticket.trim())) {
+      setTicketNameError("A space and ticket number are required to save a ticket name.");
+      return;
+    }
+    setTicketNameError("");
     const { isNew: _isNew, ...entryToSave } = editingEntry;
     const targetDateKey =
       editingEntryDateKey ||
       Object.keys(entries).find((k) => entries[k]?.some((e) => e.id === entryToSave.id));
     const result = await onUpdateEntry(entryToSave, targetDateKey);
     if (result?.shouldClose !== false) {
+      updateEditingTicketName(ticketNameDraft);
       onEditEntry(null, null);
     }
   };
@@ -896,11 +927,21 @@ function CalendarView({
                 <input
                   id="editing-ticket-name"
                   type="text"
-                  value={editingTicketName}
-                  onChange={(e) => updateEditingTicketName(e.target.value)}
+                  value={ticketNameDraft}
+                  aria-invalid={Boolean(ticketNameError)}
+                  aria-describedby={ticketNameError ? "editing-ticket-name-error" : undefined}
+                  onChange={(e) => {
+                    setTicketNameDraft(e.target.value);
+                    setTicketNameError("");
+                  }}
                   placeholder="Add a name for this ticket"
                   tabIndex={6}
                 />
+                {ticketNameError && (
+                  <div id="editing-ticket-name-error" role="alert">
+                    {ticketNameError}
+                  </div>
+                )}
               </div>
             </div>
             <div className="modal-field">
@@ -977,7 +1018,15 @@ function CalendarView({
                   Cancel
                 </button>
               )}
-              <button className="btn-save" onClick={() => void handleSave()} tabIndex={9}>
+              <button
+                className="btn-save"
+                onClick={() => void handleSave()}
+                disabled={
+                  Boolean(ticketNameDraft.trim()) &&
+                  (!editingEntry.client.trim() || !editingEntry.ticket.trim())
+                }
+                tabIndex={9}
+              >
                 Save
               </button>
             </div>
